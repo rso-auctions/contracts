@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>si.fri.rso.auctions</groupId>
+    <artifactId>contracts</artifactId>
+    <!-- Released by pushing the tag v<version>; CI checks that tag and version match. -->
+    <version>0.1.0</version>
+    <packaging>jar</packaging>
+    <name>contracts</name>
+    <description>Shared API contracts of the RSO Auctions services: gRPC (.proto)</description>
+    <url>https://github.com/rso-auctions/contracts</url>
+
+    <properties>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Same protobuf as the Quarkus 3.40 platform used by the services, which generate their own stubs. -->
+        <protobuf.version>4.35.0</protobuf.version>
+        <protobuf-plugin.version>5.1.13</protobuf-plugin.version>
+    </properties>
+
+    <!-- Only test scope: the jar ships .proto files, never generated classes (each service generates its own). -->
+    <dependencies>
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+            <version>${protobuf.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <!-- The .proto files go into the jar root, so `import "rso/auctions/..."` paths stay valid. -->
+        <resources>
+            <resource>
+                <directory>src/main/proto</directory>
+            </resource>
+        </resources>
+        <plugins>
+            <!-- Compiles the contracts into test classes on every build, so a broken .proto fails CI. -->
+            <plugin>
+                <groupId>io.github.ascopes</groupId>
+                <artifactId>protobuf-maven-plugin</artifactId>
+                <version>${protobuf-plugin.version}</version>
+                <configuration>
+                    <protoc>${protobuf.version}</protoc>
+                    <sourceDirectories>
+                        <sourceDirectory>src/main/proto</sourceDirectory>
+                    </sourceDirectories>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>generate-test</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <distributionManagement>
+        <repository>
+            <id>github-rso-auctions</id>
+            <name>GitHub Packages of rso-auctions/contracts</name>
+            <url>https://maven.pkg.github.com/rso-auctions/contracts</url>
+        </repository>
+    </distributionManagement>
+</project>

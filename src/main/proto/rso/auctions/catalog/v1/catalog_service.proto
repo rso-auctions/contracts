@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package rso.auctions.catalog.v1;
+
+option java_multiple_files = true;
+option java_package = "si.fri.rso.auctions.contracts.catalog.v1";
+option java_outer_classname = "CatalogServiceProto";
+
+// What catalog-service offers other services over gRPC (server: catalog-service, client: auction-service).
+//
+// Tenant: every call carries the tenant id in the `x-tenant-id` metadata header, the same value as the
+// X-Tenant-Id HTTP header. A missing or unknown tenant fails with INVALID_ARGUMENT.
+service CatalogService {
+  // Returns an item a seller wants to put up for auction, with what auction-service checks before it schedules
+  // the auction: the owner and the moderation status.
+  //
+  // Read only: it reserves nothing. catalog-service learns about the auction from the AuctionScheduled event on
+  // NATS and only then marks the item IN_AUCTION, so two requests close together can both see APPROVED.
+  // auction-service therefore allows at most one scheduled or active auction per item_id, and catalog-service
+  // handles AuctionScheduled for an item already IN_AUCTION idempotently. An auction that ends unsold returns the
+  // item to APPROVED through its AuctionEnded event.
+  //
+  // Errors: INVALID_ARGUMENT if item_id is not a UUID or the tenant is missing or unknown; NOT_FOUND if the tenant
+  // has no such item, including a deleted one. Clients set a deadline and retry only on UNAVAILABLE.
+  rpc GetItemForAuction(GetItemForAuctionRequest) returns (GetItemForAuctionResponse);
+}
+
+message GetItemForAuctionRequest {
+  // UUID of the item in catalog-service.
+  string item_id = 1;
+}
+
+// Response of GetItemForAuction.
+message GetItemForAuctionResponse {
+  // The requested item.
+  ItemForAuction item = 1;
+}
+
+// The part of an item that matters for scheduling an auction.
+message ItemForAuction {
+  // UUID of the item.
+  string item_id = 1;
+  // Keycloak user id (`sub` claim) of the seller who owns the item.
+  string seller_id = 2;
+  // Title shown in auction lists, e.g. "Volkswagen Golf 1.6 TDI, 2014".
+  string title = 3;
+  // Category code, e.g. VEHICLES.
+  string category_code = 4;
+  // Moderation and sale status; only APPROVED items can go to auction.
+  ItemStatus status = 5;
+  // Stable public URL of the item's thumbnail (never a link that expires, so it can be stored); empty if the item
+  // has no photo yet.
+  string thumbnail_url = 6;
+}
+
+// Lifecycle of an item in the catalog. Only APPROVED items can go to auction.
+enum ItemStatus {
+  ITEM_STATUS_UNSPECIFIED = 0;
+  // Being edited by the seller, not visible to others.
+  ITEM_STATUS_DRAFT = 1;
+  // Waiting for a moderator.
+  ITEM_STATUS_PENDING_REVIEW = 2;
+  // Approved by a moderator; can be put up for auction.
+  ITEM_STATUS_APPROVED = 3;
+  // Rejected by a moderator.
+  ITEM_STATUS_REJECTED = 4;
+  // An auction for it is scheduled or running.
+  ITEM_STATUS_IN_AUCTION = 5;
+  // Sold in an auction.
+  ITEM_STATUS_SOLD = 6;
+}

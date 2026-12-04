@@ -1,0 +1,75 @@
+# Builds the contracts on every push and pull request (protoc compiles every .proto, so a broken contract fails).
+# Pushing a tag v<version> publishes the jar with the .proto files to GitHub Packages:
+#   https://maven.pkg.github.com/rso-auctions/contracts
+name: CI
+
+on:
+  push:
+    branches: [dev, main]
+    tags: ["v*"]
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push supersedes an older build; a release run is never cancelled halfway.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      - name: Build
+        run: ./mvnw -B -ntp verify
+
+  publish:
+    name: Publish to GitHub Packages
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write # deploy with GITHUB_TOKEN, no personal access token
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      # The tag is the release: v0.1.0 must publish version 0.1.0, nothing else.
+      - name: Check that tag and version match
+        run: |
+          version=$(./mvnw -q -ntp org.apache.maven.plugins:maven-help-plugin:3.6.0:evaluate \
+            -Dexpression=project.version -DforceStdout)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error title=Version mismatch::Tag $GITHUB_REF_NAME does not match pom version $version."
+            exit 1
+          fi
+
+      # A released version cannot be overwritten: GitHub Packages rejects a second upload of the same version.
+      - name: Deploy
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./mvnw -B -ntp deploy -DskipTests
